@@ -1,0 +1,3 @@
+```release-note:improvement
+scheduler: add an optional `prefer_recent_reboots` scheduler configuration that prefers nodes with the lowest uptime (the most recently rebooted) when placing allocations, so a job that must move to a new node is less likely to have to move again. Set with `nomad operator scheduler set-config -prefer-recent-reboots=true`.
+```
