@@ -454,6 +454,25 @@ func TestClient_Register(t *testing.T) {
 	}, func(err error) {
 		t.Fatalf("err: %v", err)
 	})
+
+	// The registered node must carry the host's uptime so the scheduler can
+	// prefer recently rebooted nodes. The client stamps it from the host stats
+	// on every registration.
+	testutil.WaitForResult(func() (bool, error) {
+		err := s1.RPC("Node.GetNode", &req, &out)
+		if err != nil {
+			return false, err
+		}
+		if out.Node == nil {
+			return false, fmt.Errorf("missing reg")
+		}
+		if out.Node.Uptime == 0 {
+			return false, fmt.Errorf("expected non-zero uptime, got %d", out.Node.Uptime)
+		}
+		return true, nil
+	}, func(err error) {
+		t.Fatalf("expected the node to report its uptime: %v", err)
+	})
 }
 
 func TestClient_Register_NodePool(t *testing.T) {

@@ -2136,6 +2136,14 @@ type Node struct {
 	// updatedd its allocations status.
 	LastAllocUpdateIndex uint64
 
+	// Uptime is the number of seconds the node's host has been running since
+	// its most recent boot, as reported by the client. It is used by the
+	// scheduler to prefer nodes that were rebooted most recently when a job
+	// must be placed on a new node, on the assumption that a recently rebooted
+	// host is less likely to need another reboot soon. It is zero when the
+	// client has not reported an uptime.
+	Uptime uint64
+
 	// Raft Indexes
 	CreateIndex uint64
 	ModifyIndex uint64

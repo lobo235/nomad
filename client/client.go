@@ -2182,6 +2182,16 @@ func (c *Client) getRegistrationToken() string {
 
 // registerNode is used to register the node or update the registration
 func (c *Client) registerNode(authToken string) error {
+	// Stamp the host's current uptime onto the node registration so the server
+	// can persist it and the scheduler can prefer recently rebooted nodes when
+	// placing allocations. This runs on every registration and node update, so
+	// the stored value tracks the host's uptime.
+	if stats := c.LatestHostStats(); stats != nil {
+		if node := c.GetConfig().Node; node != nil {
+			node.Uptime = stats.Uptime
+		}
+	}
+
 	req := structs.NodeRegisterRequest{
 		Node: c.Node(),
 		WriteRequest: structs.WriteRequest{

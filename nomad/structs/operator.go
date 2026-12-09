@@ -249,6 +249,15 @@ type SchedulerConfiguration struct {
 	// deterministic application of spread and/or affinity.
 	NodeLimitForFeasibilityChecks uint `hcl:"node_limit_for_feasibility_checks"`
 
+	// PreferRecentReboots makes the scheduler prefer nodes with the lowest
+	// uptime (the most recently rebooted) when it must place an allocation on a
+	// node, rather than purely bin-packing. The rationale is that a host which
+	// was rebooted recently is less likely to need another reboot soon, so a
+	// job that has to move to a new node is more likely to stay put there.
+	// It only breaks ties between otherwise comparable nodes; it does not
+	// override feasibility or the primary scoring algorithm.
+	PreferRecentReboots bool `hcl:"prefer_recent_reboots"`
+
 	// CreateIndex/ModifyIndex store the create/modify indexes of this configuration.
 	CreateIndex uint64
 	ModifyIndex uint64
@@ -276,6 +285,16 @@ func (s *SchedulerConfiguration) GetNodeLimitForFeasibilityChecks() uint {
 		return DefaultNodeLimitForFeasibilityChecks
 	}
 	return s.NodeLimitForFeasibilityChecks
+}
+
+// GetPreferRecentReboots reports whether the scheduler should prefer nodes
+// with the lowest uptime when placing an allocation. It is safe on a nil
+// configuration and defaults to false.
+func (s *SchedulerConfiguration) GetPreferRecentReboots() bool {
+	if s == nil {
+		return false
+	}
+	return s.PreferRecentReboots
 }
 
 // WithNodePool returns a new SchedulerConfiguration with the node pool

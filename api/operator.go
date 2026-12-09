@@ -192,6 +192,12 @@ type SchedulerConfiguration struct {
 	// spread and/or affinity.
 	NodeLimitForFeasibilityChecks uint
 
+	// PreferRecentReboots makes the scheduler prefer nodes with the lowest uptime
+	// (the most recently rebooted) when it must place an allocation on a node. It
+	// only breaks ties between otherwise comparable nodes; it does not override
+	// feasibility or the primary scoring algorithm.
+	PreferRecentReboots bool
+
 	// CreateIndex/ModifyIndex store the create/modify indexes of this configuration.
 	CreateIndex uint64
 	ModifyIndex uint64

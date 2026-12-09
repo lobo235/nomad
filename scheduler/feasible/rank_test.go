@@ -2492,6 +2492,98 @@ func TestNodeAntiAffinity_PenaltyNodes(t *testing.T) {
 
 }
 
+func TestNodeUptimeScorerIterator_PrefersLowestUptime(t *testing.T) {
+	_, ctx := MockContext(t)
+
+	// node1 was rebooted most recently (low uptime); node2 has been up much
+	// longer; node3's uptime is unknown (0).
+	recent := &structs.Node{ID: uuid.Generate(), Uptime: 100}
+	old := &structs.Node{ID: uuid.Generate(), Uptime: 400}
+	unknown := &structs.Node{ID: uuid.Generate(), Uptime: 0}
+
+	nodes := []*RankedNode{
+		{Node: recent},
+		{Node: old},
+		{Node: unknown},
+	}
+	static := NewStaticRankIterator(ctx, nodes)
+
+	iter := NewNodeUptimeScorerIterator(ctx, static, true)
+	iter.Reset()
+	scoreNorm := NewScoreNormalizationIterator(ctx, iter)
+
+	out := collectRanked(scoreNorm)
+	must.Eq(t, 3, len(out))
+
+	// The most recently rebooted node (lowest uptime) scores the highest, 1.0,
+	// and comes first: max-score selection prefers it.
+	must.Eq(t, recent.ID, out[0].Node.ID)
+	must.Eq(t, 1.0, out[0].FinalScore)
+
+	// node2 (uptime 400) scores 100/400 = 0.25: a longer uptime scores lower,
+	// so it is preferred only when every other score ties.
+	must.Eq(t, old.ID, out[1].Node.ID)
+	must.Eq(t, 0.25, out[1].FinalScore)
+
+	// node3 (unknown uptime) scores 0.0 and is neither preferred nor penalised.
+	must.Eq(t, unknown.ID, out[2].Node.ID)
+	must.Eq(t, 0.0, out[2].FinalScore)
+}
+
+func TestNodeUptimeScorerIterator_Disabled(t *testing.T) {
+	_, ctx := MockContext(t)
+
+	recent := &structs.Node{ID: uuid.Generate(), Uptime: 100}
+	old := &structs.Node{ID: uuid.Generate(), Uptime: 400}
+
+	nodes := []*RankedNode{
+		{Node: recent},
+		{Node: old},
+	}
+	static := NewStaticRankIterator(ctx, nodes)
+
+	// The preference is disabled, so neither node is scored and the order is
+	// unchanged.
+	iter := NewNodeUptimeScorerIterator(ctx, static, false)
+	iter.Reset()
+	scoreNorm := NewScoreNormalizationIterator(ctx, iter)
+
+	out := collectRanked(scoreNorm)
+	must.Eq(t, 2, len(out))
+	must.Eq(t, recent.ID, out[0].Node.ID)
+	must.Eq(t, old.ID, out[1].Node.ID)
+	for _, n := range out {
+		must.Eq(t, 0.0, n.FinalScore)
+	}
+}
+
+func TestNodeUptimeScorerIterator_SetSchedulerConfiguration(t *testing.T) {
+	_, ctx := MockContext(t)
+
+	recent := &structs.Node{ID: uuid.Generate(), Uptime: 100}
+	old := &structs.Node{ID: uuid.Generate(), Uptime: 400}
+
+	nodes := []*RankedNode{
+		{Node: recent},
+		{Node: old},
+	}
+
+	// Start disabled; enabling via the scheduler configuration turns the
+	// preference on without rebuilding the iterator.
+	static := NewStaticRankIterator(ctx, nodes)
+	iter := NewNodeUptimeScorerIterator(ctx, static, false)
+	iter.SetSchedulerConfiguration(&structs.SchedulerConfiguration{PreferRecentReboots: true})
+	iter.Reset()
+	scoreNorm := NewScoreNormalizationIterator(ctx, iter)
+
+	out := collectRanked(scoreNorm)
+	must.Eq(t, 2, len(out))
+	must.Eq(t, recent.ID, out[0].Node.ID)
+	must.Eq(t, 1.0, out[0].FinalScore)
+	must.Eq(t, old.ID, out[1].Node.ID)
+	must.Eq(t, 0.25, out[1].FinalScore)
+}
+
 func TestScoreNormalizationIterator(t *testing.T) {
 	// Test normalized scores when there is more than one scorer
 	_, ctx := MockContext(t)

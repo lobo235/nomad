@@ -916,6 +916,91 @@ func (iter *NodeReschedulingPenaltyIterator) Reset() {
 	iter.source.Reset()
 }
 
+// NodeUptimeScorerIterator is used to prefer nodes that were rebooted most
+// recently when an allocation must be placed on a node. A host that was
+// rebooted recently has a low uptime and, on the assumption that hosts do not
+// need to reboot often, is less likely to need another reboot soon; a job
+// placed on it is therefore less likely to have to move again. The iterator
+// scores nodes by how recently they rebooted: the most recently rebooted node
+// (the lowest uptime) scores the highest, 1.0, and nodes with a longer uptime
+// score lower, down towards 0.0, so the scheduler's max-score selection prefers
+// the node that was rebooted most recently. Like the other scorers it is a soft
+// preference averaged across all scorers, so it never overrides feasibility or
+// the primary scoring algorithm on its own.
+//
+// Nodes whose uptime is unknown (reported as zero) are scored at 0.0, the same
+// as the longest-running node, so they are neither preferred nor penalised
+// relative to known nodes.
+type NodeUptimeScorerIterator struct {
+	ctx          Context
+	source       RankIterator
+	preferRecent bool
+	minUptime    uint64
+	seen         bool
+}
+
+// NewNodeUptimeScorerIterator creates a NodeUptimeScorerIterator that consumes
+// from the given source and scores nodes by uptime when preferRecent is set.
+func NewNodeUptimeScorerIterator(ctx Context, source RankIterator, preferRecent bool) *NodeUptimeScorerIterator {
+	return &NodeUptimeScorerIterator{
+		ctx:          ctx,
+		source:       source,
+		preferRecent: preferRecent,
+	}
+}
+
+// SetSchedulerConfiguration applies the scheduler configuration, enabling or
+// disabling the uptime preference.
+func (iter *NodeUptimeScorerIterator) SetSchedulerConfiguration(schedConfig *structs.SchedulerConfiguration) {
+	iter.preferRecent = schedConfig.GetPreferRecentReboots()
+}
+
+func (iter *NodeUptimeScorerIterator) Next() *RankedNode {
+	option := iter.source.Next()
+	if option == nil {
+		// Do not reset the running minimum here: ScoreNormalizationIterator also
+		// calls Next() and expects the nil to pass through, and resetting on the
+		// nil would zero the minimum before the first node of the next pass is
+		// scored. The minimum is reset by Reset(), which starts a new placement
+		// pass.
+		return nil
+	}
+
+	// Nothing to do unless the preference is enabled and the node reported an
+	// uptime. A zero uptime means unknown, which is scored at 0.0 below.
+	if !iter.preferRecent || option.Node.Uptime == 0 {
+		iter.ctx.Metrics().ScoreNode(option.Node, "node-uptime", 0)
+		return option
+	}
+
+	// Track the lowest uptime seen so the score is relative to the most
+	// recently rebooted node in this batch.
+	if !iter.seen || option.Node.Uptime < iter.minUptime {
+		iter.minUptime = option.Node.Uptime
+		iter.seen = true
+	}
+
+	// Score each node relative to the most recently rebooted node in this batch
+	// (the lowest uptime seen). The most recently rebooted node scores the
+	// highest (1.0) and longer-uptime nodes score lower, so a tie in every other
+	// scorer is broken in favour of the node that was rebooted most recently.
+	// The result is clamped to [0, 1].
+	score := float64(iter.minUptime) / float64(option.Node.Uptime)
+	if score > 1 {
+		score = 1
+	}
+
+	option.Scores = append(option.Scores, score)
+	iter.ctx.Metrics().ScoreNode(option.Node, "node-uptime", score)
+	return option
+}
+
+func (iter *NodeUptimeScorerIterator) Reset() {
+	iter.minUptime = 0
+	iter.seen = false
+	iter.source.Reset()
+}
+
 // NodeAffinityIterator is used to resolve any affinity rules in the job or task group,
 // and apply a weighted score to nodes if they match.
 type NodeAffinityIterator struct {

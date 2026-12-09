@@ -32,6 +32,7 @@ type OperatorSchedulerSetConfig struct {
 	preemptSysBatchScheduler      flagHelper.BoolValue
 	preemptSystemScheduler        flagHelper.BoolValue
 	nodeLimitForFeasibilityChecks flagHelper.UintValue
+	preferRecentReboots           flagHelper.BoolValue
 }
 
 func (o *OperatorSchedulerSetConfig) AutocompleteFlags() complete.Flags {
@@ -51,6 +52,7 @@ func (o *OperatorSchedulerSetConfig) AutocompleteFlags() complete.Flags {
 			"-preempt-sysbatch-scheduler":        complete.PredictSet("true", "false"),
 			"-preempt-system-scheduler":          complete.PredictSet("true", "false"),
 			"-node-limit-for-feasibility-checks": complete.PredictAnything,
+			"-prefer-recent-reboots":             complete.PredictSet("true", "false"),
 		},
 	)
 }
@@ -76,6 +78,7 @@ func (o *OperatorSchedulerSetConfig) Run(args []string) int {
 	flags.Var(&o.preemptSysBatchScheduler, "preempt-sysbatch-scheduler", "")
 	flags.Var(&o.preemptSystemScheduler, "preempt-system-scheduler", "")
 	flags.Var(&o.nodeLimitForFeasibilityChecks, "node-limit-for-feasibility-checks", "")
+	flags.Var(&o.preferRecentReboots, "prefer-recent-reboots", "")
 
 	if err := flags.Parse(args); err != nil {
 		return 1
@@ -139,6 +142,7 @@ func (o *OperatorSchedulerSetConfig) Run(args []string) int {
 	o.preemptSysBatchScheduler.Merge(&schedulerConfig.PreemptionConfig.SysBatchSchedulerEnabled)
 	o.preemptSystemScheduler.Merge(&schedulerConfig.PreemptionConfig.SystemSchedulerEnabled)
 	o.nodeLimitForFeasibilityChecks.Merge(&schedulerConfig.NodeLimitForFeasibilityChecks)
+	o.preferRecentReboots.Merge(&schedulerConfig.PreferRecentReboots)
 
 	// Check-and-set the new configuration.
 	result, _, err := client.Operator().SchedulerCASConfiguration(schedulerConfig, nil)
@@ -220,6 +224,12 @@ Scheduler Set Config Options:
 	numbers result in better scheduler performance and more randomization of jobs
 	across nodes. Higher numbers result in more deterministic application of
 	feasibility checks.
+
+  -prefer-recent-reboots=[true|false]
+    When true, the scheduler prefers nodes with the lowest uptime (the most
+    recently rebooted) when it must place an allocation on a node, on the
+    assumption that a recently rebooted host is less likely to need another
+    reboot soon. It only breaks ties between otherwise comparable nodes.
 `
 	return strings.TrimSpace(helpText)
 }

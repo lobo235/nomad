@@ -579,6 +579,10 @@ type Node struct {
 	CreateIndex           uint64
 	ModifyIndex           uint64
 	NodeMaxAllocs         int
+
+	// Uptime is the number of seconds the node's host has been running since
+	// its most recent boot, as reported by the client. Zero when unknown.
+	Uptime uint64
 }
 
 type NodeResources struct {

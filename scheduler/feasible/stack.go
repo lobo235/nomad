@@ -68,6 +68,7 @@ type GenericStack struct {
 	binPack                       *BinPackIterator
 	jobAntiAff                    *JobAntiAffinityIterator
 	nodeReschedulingPenalty       *NodeReschedulingPenaltyIterator
+	nodeUptimeScorer              *NodeUptimeScorerIterator
 	limit                         *LimitIterator
 	maxScore                      *MaxScoreIterator
 	nodeAffinity                  *NodeAffinityIterator
@@ -130,6 +131,7 @@ func (s *GenericStack) SetJob(job *structs.Job) {
 // on the node pool being used.
 func (s *GenericStack) SetSchedulerConfiguration(schedConfig *structs.SchedulerConfiguration) {
 	s.binPack.SetSchedulerConfiguration(schedConfig)
+	s.nodeUptimeScorer.SetSchedulerConfiguration(schedConfig)
 	s.nodeLimitForFeasibilityChecks = int(schedConfig.GetNodeLimitForFeasibilityChecks())
 }
 
@@ -179,6 +181,7 @@ func (s *GenericStack) Select(tg *structs.TaskGroup, options *SelectOptions) *Ra
 	if options != nil {
 		s.nodeReschedulingPenalty.SetPenaltyNodes(options.PenaltyNodeIDs)
 	}
+	s.nodeUptimeScorer.Reset()
 	s.nodeAffinity.SetTaskGroup(tg)
 	s.spread.SetTaskGroup(tg)
 
@@ -473,8 +476,13 @@ func NewGenericStack(batch bool, ctx Context) *GenericStack {
 	// node where the allocation failed previously
 	s.nodeReschedulingPenalty = NewNodeReschedulingPenaltyIterator(ctx, s.jobAntiAff)
 
+	// Prefer nodes that were rebooted most recently (lowest uptime) when an
+	// allocation must be placed on a node, so a job is less likely to have to
+	// move again. Disabled unless the scheduler configuration enables it.
+	s.nodeUptimeScorer = NewNodeUptimeScorerIterator(ctx, s.nodeReschedulingPenalty, false)
+
 	// Apply scores based on affinity block
-	s.nodeAffinity = NewNodeAffinityIterator(ctx, s.nodeReschedulingPenalty)
+	s.nodeAffinity = NewNodeAffinityIterator(ctx, s.nodeUptimeScorer)
 
 	// Apply scores based on spread block
 	s.spread = NewSpreadIterator(ctx, s.nodeAffinity)
